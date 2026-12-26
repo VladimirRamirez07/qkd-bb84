@@ -23,6 +23,8 @@ import { Basis, Bit } from "./types";
 export interface Bb84Options {
   /** If true, an intercept-resend eavesdropper sits on the channel. */
   eavesdrop?: boolean;
+  /** Bit-flip channel noise: probability a transmitted qubit flips in transit. */
+  noise?: number;
 }
 
 export interface Bb84Run {
@@ -51,6 +53,7 @@ export function runBb84(
   options: Bb84Options = {},
 ): Bb84Run {
   const eavesdrop = options.eavesdrop ?? false;
+  const noise = options.noise ?? 0;
   const aliceBits: Bit[] = [];
   const aliceBases: Basis[] = [];
   const bobBases: Basis[] = [];
@@ -72,6 +75,12 @@ export function runBb84(
       eveBases.push(eBasis);
       eveResults.push(eBit);
       onWire = prepare(eBit, eBasis);
+    }
+
+    // A bit-flip channel: the qubit's value is flipped in transit with
+    // probability `noise`, which shows up as errors on the sifted key.
+    if (noise > 0 && rng.chance(noise)) {
+      onWire = prepare((onWire.bit ^ 1) as Bit, onWire.basis);
     }
 
     const result = measure(onWire, bBasis, rng);
