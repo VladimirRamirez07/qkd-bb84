@@ -190,8 +190,7 @@ body {
 .strip-grid {
   display: grid;
   gap: 3px;
-  grid-auto-flow: column;
-  grid-auto-columns: 20px;
+  grid-auto-flow: row;
 }
 
 .rowlabels {
@@ -216,6 +215,7 @@ body {
 }
 
 .cell {
+  width: 22px;
   height: 20px;
   border-radius: 4px;
   display: flex;
