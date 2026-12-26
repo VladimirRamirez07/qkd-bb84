@@ -6,6 +6,8 @@
  * positions were kept, dropped or turned into errors.
  */
 import { runSession, SessionResult } from "../core/session";
+import { sweepEavesdropping, sweepNoise, SweepPoint } from "../core/stats";
+import { DEFAULT_THRESHOLD } from "../core/estimation";
 import { Basis } from "../core/types";
 
 const STRIP_LIMIT = 40;
@@ -117,7 +119,11 @@ export function mountApp(root: HTMLElement): void {
       const cells: string[] = [];
       cells.push(qubitCell(r.run.aliceBases[i], r.run.aliceBits[i]));
       if (r.run.eavesdropper) {
-        cells.push(qubitCell(r.run.eveBases![i], r.run.eveResults![i], true));
+        const eb = r.run.eveBases![i];
+        const er = r.run.eveResults![i];
+        cells.push(
+          eb === null ? '<div class="cell eve sift-drop">&middot;</div>' : qubitCell(eb, er!, true),
+        );
       }
       cells.push(qubitCell(r.run.bobBases[i], r.run.bobResults[i]));
       cells.push(siftCell(sifted, error));
@@ -143,8 +149,120 @@ export function mountApp(root: HTMLElement): void {
     }
   }
 
+  // --- Security sweep chart ---------------------------------------------
+  const sweepCanvas = root.querySelector<HTMLCanvasElement>("#sweep")!;
+  const sctx = sweepCanvas.getContext("2d")!;
+  const SW = 740;
+  const SH = 280;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  sweepCanvas.width = SW * dpr;
+  sweepCanvas.height = SH * dpr;
+  sweepCanvas.style.aspectRatio = `${SW} / ${SH}`;
+  sctx.scale(dpr, dpr);
+
+  let sweepMode: "eve" | "noise" = "eve";
+
+  for (const btn of root.querySelectorAll<HTMLButtonElement>(".mode")) {
+    btn.addEventListener("click", () => {
+      sweepMode = btn.dataset.mode as "eve" | "noise";
+      for (const b of root.querySelectorAll(".mode")) {
+        b.classList.toggle("active", b === btn);
+      }
+      renderSweep();
+    });
+  }
+
+  function renderSweep(): void {
+    const points =
+      sweepMode === "eve"
+        ? sweepEavesdropping(300, 11, 12)
+        : sweepNoise(300, 0.2, 11, 12);
+    const xMax = sweepMode === "eve" ? 1 : 0.2;
+    const xLabel =
+      sweepMode === "eve" ? "Eve interception fraction" : "Channel noise";
+    drawSweep(points, xMax, xLabel);
+  }
+
+  function drawSweep(points: SweepPoint[], xMax: number, xLabel: string): void {
+    const padL = 40;
+    const padR = 12;
+    const padT = 14;
+    const padB = 30;
+    const plotW = SW - padL - padR;
+    const plotH = SH - padT - padB;
+    const x0 = padL;
+    const y0 = padT + plotH;
+
+    const px = (v: number) => x0 + (v / xMax) * plotW;
+    const py = (v: number) => y0 - v * plotH; // y axis 0..1
+
+    sctx.clearRect(0, 0, SW, SH);
+
+    // Gridlines and y labels (0, 0.25, 0.5, 0.75, 1).
+    sctx.font = "10px ui-monospace, monospace";
+    sctx.textBaseline = "middle";
+    for (let i = 0; i <= 4; i += 1) {
+      const yv = i / 4;
+      const y = py(yv);
+      sctx.strokeStyle = "rgba(255,255,255,0.05)";
+      sctx.lineWidth = 1;
+      sctx.beginPath();
+      sctx.moveTo(x0, y);
+      sctx.lineTo(x0 + plotW, y);
+      sctx.stroke();
+      sctx.fillStyle = "rgba(154,163,184,0.7)";
+      sctx.textAlign = "right";
+      sctx.fillText(yv.toFixed(2), x0 - 8, y);
+    }
+
+    // Abort threshold line.
+    sctx.strokeStyle = "rgba(255,107,107,0.55)";
+    sctx.setLineDash([4, 4]);
+    sctx.beginPath();
+    sctx.moveTo(x0, py(DEFAULT_THRESHOLD));
+    sctx.lineTo(x0 + plotW, py(DEFAULT_THRESHOLD));
+    sctx.stroke();
+    sctx.setLineDash([]);
+
+    // X axis labels.
+    sctx.fillStyle = "rgba(154,163,184,0.7)";
+    sctx.textAlign = "center";
+    sctx.textBaseline = "top";
+    for (let i = 0; i <= 4; i += 1) {
+      const xv = (xMax * i) / 4;
+      sctx.fillText(xv.toFixed(2), px(xv), y0 + 8);
+    }
+    sctx.fillStyle = "rgba(100,110,134,0.9)";
+    sctx.fillText(xLabel, x0 + plotW / 2, y0 + 20);
+
+    const series: Array<[keyof SweepPoint, string]> = [
+      ["qber", "#7c93ff"],
+      ["keyRate", "#34d3b4"],
+      ["detectedRate", "#f2b45b"],
+    ];
+    for (const [field, color] of series) {
+      sctx.strokeStyle = color;
+      sctx.lineWidth = 2;
+      sctx.beginPath();
+      points.forEach((p, i) => {
+        const x = px(p.value);
+        const y = py(p[field] as number);
+        if (i === 0) sctx.moveTo(x, y);
+        else sctx.lineTo(x, y);
+      });
+      sctx.stroke();
+      sctx.fillStyle = color;
+      for (const p of points) {
+        sctx.beginPath();
+        sctx.arc(px(p.value), py(p[field] as number), 2.4, 0, Math.PI * 2);
+        sctx.fill();
+      }
+    }
+  }
+
   syncLabels();
   run();
+  renderSweep();
 }
 
 function metric(name: string, num: string, cls = ""): string {
@@ -191,6 +309,20 @@ const SHELL = `
       <div class="card">
         <h2>Final shared key</h2>
         <div class="keybits" id="keybits"></div>
+      </div>
+      <div class="card">
+        <h2>Security sweep</h2>
+        <div class="sweep-modes">
+          <button class="mode active" data-mode="eve">Eavesdropping fraction</button>
+          <button class="mode" data-mode="noise">Channel noise</button>
+        </div>
+        <div class="canvas-frame"><canvas id="sweep"></canvas></div>
+        <div class="legend">
+          <span class="key"><span class="chip" style="background:var(--accent)"></span>QBER</span>
+          <span class="key"><span class="chip" style="background:var(--teal)"></span>secure key rate</span>
+          <span class="key"><span class="chip" style="background:var(--amber)"></span>detection rate</span>
+          <span class="key"><span class="chip" style="background:var(--red)"></span>abort threshold (11%)</span>
+        </div>
       </div>
     </section>
     <aside class="panel">

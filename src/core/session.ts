@@ -26,6 +26,8 @@ export interface SessionOptions {
   length: number;
   seed?: number;
   eavesdrop?: boolean;
+  /** Per-qubit interception probability for a partial eavesdropper. */
+  eveFraction?: number;
   noise?: number;
   /** Fraction of the sifted key revealed to estimate the QBER. */
   sampleFraction?: number;
@@ -58,13 +60,14 @@ export function runSession(options: SessionOptions): SessionResult {
     length,
     seed = 1,
     eavesdrop = false,
+    eveFraction,
     noise = 0,
     sampleFraction = 0.25,
     threshold = DEFAULT_THRESHOLD,
   } = options;
 
   const rng = new Random(seed);
-  const run = runBb84(length, rng, { eavesdrop, noise });
+  const run = runBb84(length, rng, { eavesdrop, eveFraction, noise });
   const estimation = estimateQber(run.aliceKey, run.bobKey, sampleFraction, rng);
   const detected = detectEavesdropper(estimation.qber, threshold);
 

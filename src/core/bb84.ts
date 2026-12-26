@@ -21,8 +21,13 @@ import { measure, prepare, randomBasis } from "./qubit";
 import { Basis, Bit } from "./types";
 
 export interface Bb84Options {
-  /** If true, an intercept-resend eavesdropper sits on the channel. */
+  /** If true, an intercept-resend eavesdropper intercepts every qubit. */
   eavesdrop?: boolean;
+  /**
+   * Probability that Eve intercepts a given qubit (a partial eavesdropper).
+   * Overrides `eavesdrop`; the sifted QBER rises as eveFraction / 4.
+   */
+  eveFraction?: number;
   /** Bit-flip channel noise: probability a transmitted qubit flips in transit. */
   noise?: number;
 }
@@ -36,9 +41,12 @@ export interface Bb84Run {
   bobBases: Basis[];
   /** Bob's measurement outcome for every qubit. */
   bobResults: Bit[];
-  /** Eve's bases and results per qubit, present only when she is active. */
-  eveBases?: Basis[];
-  eveResults?: Bit[];
+  /**
+   * Eve's bases and results per qubit, present only when she is active. An entry
+   * is null where Eve (a partial eavesdropper) let that qubit pass untouched.
+   */
+  eveBases?: (Basis | null)[];
+  eveResults?: (Bit | null)[];
   /** Positions where Alice's and Bob's bases matched. */
   siftedIndices: number[];
   /** Alice's bits at the sifted positions. */
@@ -52,14 +60,15 @@ export function runBb84(
   rng: Random,
   options: Bb84Options = {},
 ): Bb84Run {
-  const eavesdrop = options.eavesdrop ?? false;
+  const eveFraction = options.eveFraction ?? (options.eavesdrop ? 1 : 0);
+  const eavesdrop = eveFraction > 0;
   const noise = options.noise ?? 0;
   const aliceBits: Bit[] = [];
   const aliceBases: Basis[] = [];
   const bobBases: Basis[] = [];
   const bobResults: Bit[] = [];
-  const eveBases: Basis[] = [];
-  const eveResults: Bit[] = [];
+  const eveBases: (Basis | null)[] = [];
+  const eveResults: (Bit | null)[] = [];
 
   for (let i = 0; i < length; i += 1) {
     const bit = rng.bit();
@@ -70,11 +79,17 @@ export function runBb84(
     // resends a fresh one prepared from her own measurement.
     let onWire = prepare(bit, aBasis);
     if (eavesdrop) {
-      const eBasis = randomBasis(rng);
-      const eBit = measure(onWire, eBasis, rng);
-      eveBases.push(eBasis);
-      eveResults.push(eBit);
-      onWire = prepare(eBit, eBasis);
+      if (rng.chance(eveFraction)) {
+        const eBasis = randomBasis(rng);
+        const eBit = measure(onWire, eBasis, rng);
+        eveBases.push(eBasis);
+        eveResults.push(eBit);
+        onWire = prepare(eBit, eBasis);
+      } else {
+        // Eve let this qubit pass untouched.
+        eveBases.push(null);
+        eveResults.push(null);
+      }
     }
 
     // A bit-flip channel: the qubit's value is flipped in transit with
