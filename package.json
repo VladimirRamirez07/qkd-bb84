@@ -1,0 +1,18 @@
+{
+  "name": "qkd-bb84",
+  "version": "0.1.0",
+  "description": "BB84 quantum key distribution simulator with an eavesdropper, built from scratch in TypeScript",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10",
+    "vitest": "^2.1.4"
+  }
+}
